@@ -1,31 +1,61 @@
 import 'dart:io';
 
 class SocketService {
-  Socket? _socket;
+  Socket? _tcpSocket;
+  RawDatagramSocket? _udpSocket;
+  String? _targetIp;
+  static const int tcpPort = 5000;
+  static const int udpPort = 6000;
 
-  bool get isConnected => _socket != null;
+  bool get isConnected => _tcpSocket != null;
 
   Future<bool> connect(String ip, int port) async {
     try {
-      _socket = await Socket.connect(
+      _targetIp = ip;
+
+      // Establish TCP connection for clicks & keyboard
+      _tcpSocket = await Socket.connect(
         ip,
-        port,
+        tcpPort,
         timeout: const Duration(seconds: 5),
       );
+      _tcpSocket?.setOption(SocketOption.tcpNoDelay, true);
+
+      // Initialize UDP socket for low-latency mouse movements
+      _udpSocket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+
       return true;
     } catch (_) {
+      disconnect();
       return false;
     }
   }
 
-  void send(String msg) {
-    _socket?.write("$msg\n");
+  /// Sends reliable control commands over TCP (Clicks, Keyboard events)
+  void sendTcp(String msg) {
+    _tcpSocket?.write("$msg\n");
+  }
+
+  /// Sends real-time movement deltas over UDP
+  void sendUdp(String msg) {
+    if (_udpSocket != null && _targetIp != null) {
+      _udpSocket!.send(
+        msg.codeUnits,
+        InternetAddress(_targetIp!),
+        udpPort,
+      );
+    }
   }
 
   void disconnect() {
-    send("DISCONNECT");
-    _socket?.close();
-    _socket = null;
+    try {
+      sendTcp("DISCONNECT");
+      _tcpSocket?.close();
+      _udpSocket?.close();
+    } catch (_) {}
+    _tcpSocket = null;
+    _udpSocket = null;
+    _targetIp = null;
   }
 }
 

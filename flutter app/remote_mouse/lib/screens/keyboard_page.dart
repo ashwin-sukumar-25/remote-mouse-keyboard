@@ -16,9 +16,9 @@ class _KeyboardPageState extends State<KeyboardPage> {
   void onChanged(String text) {
     if (text.length > lastText.length) {
       final ch = text.substring(lastText.length);
-      socketService.send("KEY $ch");
+      socketService.sendTcp("KEY $ch");
     } else if (text.length < lastText.length) {
-      socketService.send("BACKSPACE");
+      socketService.sendTcp("BACKSPACE");
     }
     lastText = text;
   }
@@ -32,8 +32,10 @@ class _KeyboardPageState extends State<KeyboardPage> {
           IconButton(
             icon: const Icon(Icons.mouse),
             onPressed: () {
-              Navigator.pushReplacement(context,
-                  MaterialPageRoute(builder: (_) => const MousePage()));
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(builder: (_) => const MousePage()),
+              );
             },
           ),
         ],
@@ -58,8 +60,10 @@ class _KeyboardPageState extends State<KeyboardPage> {
             TextButton(
               onPressed: () {
                 socketService.disconnect();
-                Navigator.pushReplacement(context,
-                    MaterialPageRoute(builder: (_) => const ConnectPage()));
+                Navigator.pushReplacement(
+                  context,
+                  MaterialPageRoute(builder: (_) => const ConnectPage()),
+                );
               },
               child: const Text("DISCONNECT"),
             ),

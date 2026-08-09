@@ -7,89 +7,53 @@ import java.net.*;
 /**
  * RemoteServer
  * ------------
- * A cross-platform Java server that allows a mobile client
- * to remotely control mouse and keyboard input on a PC.
- *
- * Features:
- * - UDP-based discovery so the mobile app can find the PC automatically
- * - TCP-based command channel for real-time mouse & keyboard control
- * - Uses java.awt.Robot to simulate system-level input
- *
- * Supported Platforms:
- * - Windows
- * - Linux
- * - macOS
- *
- * Author: Ashwin Sukumar
- * License: Apache 2.0
+ * Hybrid UDP/TCP Remote Control Server
+ * - UDP Port 6000: Auto-discovery & High-frequency Mouse Movements (Low Latency)
+ * - TCP Port 5000: Reliable Control Commands (Clicks & Keypresses)
  */
 public class RemoteServer {
 
-    /** Port used for TCP control communication */
     private static final int TCP_PORT = 5000;
-
-    /** Port used for UDP discovery broadcast */
     private static final int UDP_PORT = 6000;
 
-    /**
-     * Entry point of the server.
-     * Starts:
-     * 1. UDP discovery listener
-     * 2. TCP control server
-     */
     public static void main(String[] args) {
         try {
-            startUdpDiscovery();
-            startTcpServer();
+            Robot robot = new Robot();
+            startUdpListener(robot);
+            startTcpServer(robot);
         } catch (Exception e) {
             e.printStackTrace();
         }
     }
 
-    // ================= UDP DISCOVERY =================
+    // ================= UDP LISTENER (Discovery + Mouse Movement) =================
 
-    /**
-     * Starts a background thread that listens for UDP broadcast messages
-     * from the mobile app.
-     *
-     * When the message "DISCOVER_REMOTE_SERVER" is received:
-     * - The server replies with its hostname
-     * - This allows the mobile app to locate the PC automatically
-     */
-    private static void startUdpDiscovery() {
+    private static void startUdpListener(Robot robot) {
         new Thread(() -> {
-            try {
-                DatagramSocket socket = new DatagramSocket(UDP_PORT);
+            try (DatagramSocket socket = new DatagramSocket(UDP_PORT)) {
                 socket.setBroadcast(true);
-
-                System.out.println("UDP discovery listening on port " + UDP_PORT);
+                System.out.println("UDP listener active on port " + UDP_PORT + " (Discovery & Movement)");
 
                 byte[] buffer = new byte[1024];
 
-                while (true) {
-                    DatagramPacket packet =
-                            new DatagramPacket(buffer, buffer.length);
+                while (!Thread.currentThread().isInterrupted()) {
+                    DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
                     socket.receive(packet);
 
-                    String msg = new String(packet.getData(), 0, packet.getLength());
+                    String msg = new String(packet.getData(), 0, packet.getLength()).trim();
 
                     if ("DISCOVER_REMOTE_SERVER".equals(msg)) {
-
                         String pcName = InetAddress.getLocalHost().getHostName();
-                        String response = "REMOTE_SERVER:" + pcName;
+                        byte[] data = ("REMOTE_SERVER:" + pcName).getBytes();
 
-                        byte[] data = response.getBytes();
-                        DatagramPacket resp =
-                                new DatagramPacket(
-                                        data,
-                                        data.length,
-                                        packet.getAddress(),
-                                        packet.getPort());
-
+                        DatagramPacket resp = new DatagramPacket(
+                                data, data.length, packet.getAddress(), packet.getPort()
+                        );
                         socket.send(resp);
-
-                        System.out.println("Discovery request from "
-                                + packet.getAddress());
+                        System.out.println("Discovery response sent to " + packet.getAddress());
+                    } 
+                    else if (msg.startsWith("MOVE ")) {
+                        handleMoveCommand(msg, robot);
                     }
                 }
             } catch (Exception e) {
@@ -98,110 +62,77 @@ public class RemoteServer {
         }).start();
     }
 
-    // ================= TCP CONTROL =================
+    // ================= TCP CONTROL SERVER (Clicks & Keyboard) =================
 
-    /**
-     * Starts a TCP server that listens for control commands
-     * from the mobile application.
-     *
-     * Each connected client can:
-     * - Move mouse
-     * - Perform left/right clicks
-     * - Send keyboard input
-     *
-     * @throws Exception if socket or Robot initialization fails
-     */
-    private static void startTcpServer() throws Exception {
-
-        Robot robot = new Robot();
+    private static void startTcpServer(Robot robot) throws Exception {
         ServerSocket serverSocket = new ServerSocket(TCP_PORT);
-
-        System.out.println("TCP server started on port " + TCP_PORT);
+        System.out.println("TCP control server started on port " + TCP_PORT);
 
         while (true) {
             Socket client = serverSocket.accept();
-            System.out.println("Client connected: " + client.getInetAddress());
+            System.out.println("TCP Client connected: " + client.getInetAddress());
 
-            BufferedReader in =
-                    new BufferedReader(new InputStreamReader(client.getInputStream()));
-
-            String line;
-            while ((line = in.readLine()) != null) {
-                handleCommand(line, robot);
-            }
-
-            client.close();
-            System.out.println("Client disconnected");
+            // Handle client connection in a separate thread
+            new Thread(() -> handleTcpClient(client, robot)).start();
         }
     }
 
-    // ================= COMMAND HANDLING =================
+    private static void handleTcpClient(Socket client, Robot robot) {
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(client.getInputStream()))) {
+            String line;
+            while ((line = in.readLine()) != null) {
+                line = line.trim();
+                if ("DISCONNECT".equals(line)) break;
+                handleTcpCommand(line, robot);
+            }
+        } catch (IOException e) {
+            System.out.println("Client session ended: " + e.getMessage());
+        } finally {
+            try { client.close(); } catch (IOException ignored) {}
+            System.out.println("TCP Client disconnected");
+        }
+    }
 
-    /**
-     * Parses and executes a command received from the client.
-     *
-     * Supported Commands:
-     * MOVE dx dy      → Moves mouse relative to current position
-     * LEFT_CLICK     → Performs left mouse click
-     * RIGHT_CLICK    → Performs right mouse click
-     * KEY x          → Types a character
-     * BACKSPACE      → Presses backspace
-     * ENTER          → Presses enter
-     * SPACE          → Presses space
-     *
-     * @param cmd   Command string from client
-     * @param robot Robot instance used for system input control
-     * @throws Exception if command parsing fails
-     */
-    private static void handleCommand(String cmd, Robot robot) throws Exception {
+    // ================= COMMAND DISPATCHERS =================
 
-        if (cmd.startsWith("MOVE")) {
+    private static void handleMoveCommand(String cmd, Robot robot) {
+        try {
             String[] p = cmd.split(" ");
             int dx = Integer.parseInt(p[1]);
             int dy = Integer.parseInt(p[2]);
 
             Point cur = MouseInfo.getPointerInfo().getLocation();
             robot.mouseMove(cur.x + dx, cur.y + dy);
-        }
+        } catch (Exception ignored) {}
+    }
 
-        else if (cmd.equals("LEFT_CLICK")) {
+    private static void handleTcpCommand(String cmd, Robot robot) {
+        if (cmd.equals("LEFT_CLICK")) {
             robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
             robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
         }
-
         else if (cmd.equals("RIGHT_CLICK")) {
             robot.mousePress(InputEvent.BUTTON3_DOWN_MASK);
             robot.mouseRelease(InputEvent.BUTTON3_DOWN_MASK);
         }
-
         else if (cmd.startsWith("KEY ")) {
             char c = cmd.substring(4).charAt(0);
             typeChar(robot, c);
         }
-
         else if (cmd.equals("BACKSPACE")) {
             robot.keyPress(KeyEvent.VK_BACK_SPACE);
             robot.keyRelease(KeyEvent.VK_BACK_SPACE);
         }
-
         else if (cmd.equals("ENTER")) {
             robot.keyPress(KeyEvent.VK_ENTER);
             robot.keyRelease(KeyEvent.VK_ENTER);
         }
-
         else if (cmd.equals("SPACE")) {
             robot.keyPress(KeyEvent.VK_SPACE);
             robot.keyRelease(KeyEvent.VK_SPACE);
         }
     }
 
-    /**
-     * Types a single character using the Robot API.
-     * Handles uppercase characters using SHIFT key.
-     *
-     * @param robot Robot instance
-     * @param c     Character to type
-     */
     private static void typeChar(Robot robot, char c) {
         try {
             boolean upper = Character.isUpperCase(c);
@@ -215,7 +146,6 @@ public class RemoteServer {
             robot.keyRelease(code);
 
             if (upper) robot.keyRelease(KeyEvent.VK_SHIFT);
-
         } catch (Exception ignored) {}
     }
 }

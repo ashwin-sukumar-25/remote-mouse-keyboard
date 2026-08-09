@@ -22,7 +22,10 @@ class _MousePageState extends State<MousePage> {
     final dy = (cur.dy - last!.dy).toInt();
     last = cur;
 
-    socketService.send("MOVE ${dx * 2} ${dy * 2}");
+    if (dx != 0 || dy != 0) {
+      // Sent over UDP for fast, non-blocking motion streaming
+      socketService.sendUdp("MOVE ${dx * 2} ${dy * 2}");
+    }
   }
 
   void onPanEnd(_) => last = null;
@@ -36,8 +39,10 @@ class _MousePageState extends State<MousePage> {
           IconButton(
             icon: const Icon(Icons.keyboard),
             onPressed: () {
-              Navigator.pushReplacement(context,
-                  MaterialPageRoute(builder: (_) => const KeyboardPage()));
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(builder: (_) => const KeyboardPage()),
+              );
             },
           ),
         ],
@@ -70,13 +75,13 @@ class _MousePageState extends State<MousePage> {
             children: [
               Expanded(
                 child: TextButton(
-                  onPressed: () => socketService.send("LEFT_CLICK"),
+                  onPressed: () => socketService.sendTcp("LEFT_CLICK"),
                   child: const Text("LEFT"),
                 ),
               ),
               Expanded(
                 child: TextButton(
-                  onPressed: () => socketService.send("RIGHT_CLICK"),
+                  onPressed: () => socketService.sendTcp("RIGHT_CLICK"),
                   child: const Text("RIGHT"),
                 ),
               ),
@@ -86,8 +91,10 @@ class _MousePageState extends State<MousePage> {
           TextButton(
             onPressed: () {
               socketService.disconnect();
-              Navigator.pushReplacement(context,
-                  MaterialPageRoute(builder: (_) => const ConnectPage()));
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(builder: (_) => const ConnectPage()),
+              );
             },
             child: const Text("DISCONNECT"),
           ),
