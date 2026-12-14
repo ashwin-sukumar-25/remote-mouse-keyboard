@@ -12,6 +12,9 @@ android/local.properties
 # Java
 *.class
 *.log
+bin/
+dist/
+build-input/
 target/
 out/
 

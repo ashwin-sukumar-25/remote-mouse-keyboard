@@ -11,6 +11,7 @@ class SocketService {
 
   Future<bool> connect(String ip, int port) async {
     try {
+      disconnect();
       _targetIp = ip;
 
       // Establish TCP connection for clicks & keyboard
@@ -31,26 +32,32 @@ class SocketService {
     }
   }
 
-  /// Sends reliable control commands over TCP (Clicks, Keyboard events)
+  /// Sends reliable control commands over TCP (Clicks, Keyboard events, Scroll)
   void sendTcp(String msg) {
-    _tcpSocket?.write("$msg\n");
+    try {
+      _tcpSocket?.write("$msg\n");
+    } catch (_) {}
   }
 
   /// Sends real-time movement deltas over UDP
   void sendUdp(String msg) {
-    if (_udpSocket != null && _targetIp != null) {
-      _udpSocket!.send(
-        msg.codeUnits,
-        InternetAddress(_targetIp!),
-        udpPort,
-      );
-    }
+    try {
+      if (_udpSocket != null && _targetIp != null) {
+        _udpSocket!.send(
+          msg.codeUnits,
+          InternetAddress(_targetIp!),
+          udpPort,
+        );
+      }
+    } catch (_) {}
   }
 
   void disconnect() {
     try {
-      sendTcp("DISCONNECT");
-      _tcpSocket?.close();
+      if (_tcpSocket != null) {
+        _tcpSocket?.write("DISCONNECT\n");
+      }
+      _tcpSocket?.destroy();
       _udpSocket?.close();
     } catch (_) {}
     _tcpSocket = null;
